@@ -667,6 +667,7 @@ replay_pid*
 /tests/DiFXtest_vdifsim/.tmp
 /tests/DiFXtest_vdifsim/difx_verision_info.txt
 /tests/DiFXtest_vdifsim/experiments/
+/tests/DiFXtest_vdifsim/executables/
 /tests/DiFXtest_vdifsim/.tmp/
 /tests/DiFXtest_vdifsim/manifest.ini
 

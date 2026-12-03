@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import os
+import re
 import subprocess
 import argparse
 import shutil
@@ -178,26 +179,10 @@ def generate_filelist(testname: str) -> None:
 
   if testname.endswith("gpu"):
     basename = testname[:-4]  
-    #print("Basename: " + basename)
-    args = "makesimfilelist -f" + " --name=" + basename + " " + testname + ".vex " + testdata_dir
-    LOGGER.debug(f"makesimfilelist subproc call: {args}")
-    try: 
-      proc = subprocess.Popen(args,cwd=working_directory,shell=True,stdout=subprocess.DEVNULL,stderr=subprocess.STDOUT)
-      LOGGER.debug(f"makesimfilelist outcode: {proc.wait()}")
-      #
-    except subprocess.CalledProcessError as e: 
-      print(f"Error with makesimfilelist call : \n{e}")
-#subprocess.call(args,cwd=working_directory,shell=True,stdout=subprocess.DEVNULL,stderr=subprocess.STDOUT)
-    contents = os.listdir(working_directory)
-    for item in contents:
-      if item.endswith(".filelist"):
-        #logger.debug(f" filelist name before change: {item}")
-        filelist_name = working_directory + item  
-        str1 = testname[:-4] + "."
-        str2 = testname + "." 
-        new_filelist_name = filelist_name.replace(str1,str2)
-        os.rename(filelist_name,new_filelist_name)
-        #logger.debug(f" filelist name after change: {item}")
+    rewrite_filelist_cmd(testname, basename)
+  if testname.endswith("pcal"):
+    basename = testname[:-5]
+    rewrite_filelist_cmd(testname, basename)
   else: 
     args = "makesimfilelist -f " + testname + ".vex " + testdata_dir
     #print(testdata_dir)
@@ -211,6 +196,36 @@ def generate_filelist(testname: str) -> None:
     #print(proc.stderr)
   check_for_filelists(testname)
   check_testdata_dir(testname)
+
+def rewrite_filelist_cmd(testname: str, basename: str) -> None:
+
+  current_directory = get_testdir()
+  working_directory = current_directory + "/" + testname + "/"
+  testdata_dir = current_directory + "/testdata"
+
+  args = "makesimfilelist -f" + " --name=" + basename + " " + testname + ".vex " + testdata_dir
+  LOGGER.debug(f"makesimfilelist subproc call: {args}")
+  try: 
+    proc = subprocess.Popen(args,cwd=working_directory,shell=True,stdout=subprocess.DEVNULL,stderr=subprocess.STDOUT)
+    LOGGER.debug(f"makesimfilelist outcode: {proc.wait()}")
+  except subprocess.CalledProcessError as e: 
+    LOGGER.error(f"Error with makesimfilelist call : \n{e}")
+  contents = os.listdir(working_directory)
+  for item in contents:
+    if item.endswith(".filelist"):
+      #logger.debug(f" filelist name before change: {item}")
+      filelist_name = working_directory + item
+      if testname.endswith("gpu"):
+        str1 = testname[:-4] + "."
+        str2 = testname + "."
+      if testname.endswith("pcal"):
+        str1 = testname[:-5] + "."
+        str2 = testname + "."
+      if testname.endswith("pcal-gpu"):
+        str1 = testname[:-8] + "."
+        str2 = testname + "."
+      new_filelist_name = filelist_name.replace(str1,str2)
+      os.rename(filelist_name,new_filelist_name)
 
 
 def check_for_filelists(testname: str) -> None: 
@@ -296,32 +311,35 @@ def filter_auto_correlations(fits_filename) -> None:
   warnings.filterwarnings('ignore', category=RuntimeWarning, append=True)
 
 
-def rename_oms_v2d(testname: str) -> None: 
-  current_directory = get_testdir()
-  working_directory = current_directory + "/" + testname + "/"
-  contents = os.listdir(working_directory)
+def rename_oms_vex(testname: str) -> None: 
 
-  arg = ""
-  old_filename = ""
-  new_filename = ""
+  LOGGER.debug(f"testname in rename_oms_vex: {testname}")
+
+  current_directory = Path(get_testdir())
+  working_directory: Path = current_directory / testname
+
+  LOGGER.debug(f"working_directory string: {str(working_directory)}")
   
+  contents = os.listdir(str(working_directory))
+
+  old_filepath = ""
+  new_filepath = ""
+
   for item in contents: 
     if item.endswith('.vex') or item.endswith('.oms'):
+
       if(item[:-4] != testname):
 
-        LOGGER.debug(f" renaming oms/v2d file: {item}")
-        
-        old_filename = item
         new_filename = testname + item[-4:]
-        arg = "mv " + old_filename + " " + new_filename
+
+        old_filepath = working_directory / item
+        LOGGER.debug(f"Old_filepath: {old_filepath}")
+        LOGGER.debug(f"Renaming file paths...")
+        LOGGER.debug(f"Destination Path: {working_directory / new_filename}")
         
-        try:
-          proc=subprocess.Popen(arg,cwd=current_directory,shell=True,stdout=subprocess.DEVNULL,stderr=subprocess.STDOUT)
-          proc.wait()
-          LOGGER.debug(f" renamed oms/v2d for {item}")
-        except subprocess.CalledProcessError as e:
-          print("Error with changing names of base .oms and .vex files to match eperiment:")
-          raise(e)
+        new_filepath = old_filepath.rename(working_directory / new_filename)
+        
+        LOGGER.debug(f"New filepath: {new_filepath}, exists: {Path.is_file(new_filepath)}")
 
       # If this method is activated, the filelist basenames in the .v2d file will automatically match the basename of the experiment directory, causing vex2difx to crash because there are no "-GPU" filelists. 
       # From here, you need to make a subproc call that seds the expected filelist string in the .v2d file to the original experiment basename (without "-gpu"). 
@@ -331,12 +349,12 @@ def rename_oms_v2d(testname: str) -> None:
 
 def align_chans_ffts(testname: str) -> None: 
 
-  test_dir = get_testdir() # DiFXtest_vdifsim
+  test_dir = get_testdir()
 
-  # Method to resolve discrepancy between num channels and ffts across .oms and .v2d files between gpu and cpu filesets
-  # Search for any discrepancy, and resolve the values to cpu values if found
+  # Method to resolve discrepancy between num channels and num ffts across .oms and .v2d files between gpu and cpu filesets
+  # Searches for any discrepancy, and resolve the values to cpu values if found
   # We are looking for number_channels in the .vex file and FFT_size in .oms file 
-  # We are also constraining this to only run in -gpu directories within the main method
+  # We are also constraining this to only run in -gpu directories within main
 
   cpu_testname = testname[:-4]
   cpu_test_dir = test_dir + "/" + cpu_testname + "/"
@@ -398,17 +416,15 @@ def fix_filelist_path(testname: str) -> None:
   #grep_pattern = "grep -q -- '-gpu.*.filelist' " + testname + "/*.v2d" 
   #sed_pattern = "sed -q 's/-gpu\.[^.]*\.filelist/.filelist/' " + testname + "/*.v2d"
 
-
   try: 
     proc = subprocess.run(["grep", "-q", "--", r"[^[:space:]]*-gpu\.[^.[:space:]]*\.filelist", *v2d_files], check=False).returncode == 0
-
     if proc: 
       subprocess.run(["sed", "-i",
                       r"s/\([^[:space:]]*\)-gpu\(\.[^.[:space:]]*\.filelist\)/\1\2/g",
                       *v2d_files], check=True) 
-    print("IMHERE: fixed filelist path(s)")
+    LOGGER.debug(f"Fixing filelist path(s)")
   except subprocess.CalledProcessError as e: 
-    print(f"Grep to sed for GPU filelist in .v2d failed: {e}")
+    LOGGER.error(f"Grep to sed for GPU/PCAL filelist in .v2d failed: {e}")
 
 # NOT USED !!!!!!!
 def report_zero_output(testname: str) -> int:
@@ -477,7 +493,7 @@ def get_input_files(directory: str) -> list[str]:
     for item in contents:
       if item.endswith('.input'):
         input_files.append(item)
-    return(input_files)
+    return input_files
 
 def get_machine_files(directory: str) -> list[str]:
     contents: list[str] = os.listdir(directory)
@@ -485,7 +501,7 @@ def get_machine_files(directory: str) -> list[str]:
     for item in contents:
       if item.endswith('.machines'):
         input_files.append(item)
-    return(input_files)
+    return input_files
 
 def get_output_dirs(directory: str) -> list[str]:
    contents: list[str] = os.listdir(directory)
@@ -493,7 +509,7 @@ def get_output_dirs(directory: str) -> list[str]:
    for item in contents:
      if item.endswith('.difx'):
        output_dirs.append(item)
-   return(output_dirs)
+   return output_dirs
 
 def rm_output_files(testname: str) -> None:
   current_directory = get_testdir()
@@ -511,7 +527,6 @@ def rm_output_files(testname: str) -> None:
           shutil.rmtree(fp_item)
         else:
           os.remove(fp_item)
-  #quit()
 
 def run_vex2difx(testname: str) -> None:
   current_directory = get_testdir()
@@ -751,7 +766,6 @@ def compare_results(testname: str, abstol: float, reltol: float, filterautocorrs
   working_directory = current_directory + "/" + testname + "/"   
   binfiles,inputfiles = get_binary_files(working_directory)
 
-  # The binary files don't even exist
   if len(binfiles) == 0:
     LOGGER.info(f"Zero length binary files, aborting results comparison...\n")
     results[0] = "FAILED"
@@ -761,7 +775,7 @@ def compare_results(testname: str, abstol: float, reltol: float, filterautocorrs
   binfile_stat = os.stat(binfiles[0])
   binfile_size = binfile_stat.st_size
   #print(binfile_size)
-  if binfile_size == 0: 
+  if binfile_size < 1: 
     LOGGER.critical(f"Zero size binary files, aborting results comparison...\n")
     results[0] = "FAILED"
     results[1] = False
@@ -862,7 +876,7 @@ def compare_results_gpu_v_cpu(testname: str, abstol: float, reltol: float, filte
   #print(binfiles)
  
   results_directory = current_directory + "/" + testname_cpu + "/benchmark_results/"
-  binfiles2,inputfiles2 = get_binary_files(results_directory) # inputfiles2 not used...
+  binfiles2,inputfiles2 = get_binary_files(results_directory)
   benchmark_binfile = binfiles2[0]
 
   LOGGER.debug(f"Working directory: {working_directory}")
@@ -1017,7 +1031,7 @@ def repackage_tests(testnames: str) -> None:
         or item == "benchmark_results"
       ):     
         #print(item)
-        if (item == 'benchmark_results'):
+        if item == 'benchmark_results':
           tar_command = tar_command + " " + testname + "/" + "benchmark_results/*" 
         else:
           tar_command = tar_command + " " + testname + "/" + item
@@ -1068,21 +1082,18 @@ def display_test_results(passfail: dict[str, list[str, bool]]) -> None:
   print()
   for testname in passfail:
     fits_result = "FAIL"
-    LOGGER.debug(f"What is the value of testname[1]: {testname[1]}, type: {type(testname[1])}")
     if (passfail[testname][1]): fits_result = "PASS"
     string = "{0:40}{1}".format(testname, fits_result)
-    print(string) # <------- Possibly add zero size FITS output here
+    print(string)
 
   print()
   print()
   print("BINARY FILE COMPARISON TEST RESULTS:")
   print()
   for testname in passfail:
-    binary_result = "FAIL"
-    LOGGER.debug(f"Printing testname dict from passfail in binary comparison: {testname}")
-    if (passfail[testname][1]): binary_result = "PASS"
-    string = "{0:40}{1}".format(testname,binary_result)
-    print(string) # <------ Add zero file size output here (DiFX/PCAL)
+    binary_result = passfail[testname][0]
+    string = "{0:33}{1}".format(testname,binary_result)
+    print(string)
   print()
   print()
   print('For more information please inspect the full log files located within each test directory *testname*/binary_diff.log  *testname*/fits_diff.log') 
@@ -1102,6 +1113,30 @@ def setup_logger(verbose: bool, debug: bool) -> None:
       format="%(levelname)s in %(filename)s: %(message)s"
     )
 
+def enable_pcal(testname: str) -> None:
+
+  # Go into the .v2d file and write phaseCalInt=1 in each Antenna ## section
+  current_directory = get_testdir()
+  v2d_file_path = current_directory + "/" + testname + "/" + testname + ".v2d"
+
+  LOGGER.debug(f"Path to pcal .v2d file: {v2d_file_path}, exists: {Path.is_file(Path(v2d_file_path))}")
+
+  config_path = Path(v2d_file_path)
+  text = config_path.read_text()
+
+  antenna_pattern = re.compile(
+    r"(ANTENNA\s+\S+\s*\{)"
+    r"(?![^}]*\bphaseCalInt\s*=)"
+  )
+
+  text = antenna_pattern.sub(
+    r"\1 phaseCalInt = 1",
+    text,
+  )
+
+  config_path.write_text(text)
+
+
 def main():
 
   parser = argparse.ArgumentParser()
@@ -1119,32 +1154,23 @@ def main():
   parser.add_argument("-f","--filterautocorrs",action="store_true", help="Filter autocorrelations prior to FITS file comparison")
   parser.add_argument("-m", "--manifest", help="File containing experiment execution control parameters (default: manifest.ini)", default="manifest.ini")
   parser.add_argument("-e", "--exp-root", default="experiments", help="Store the location of the directory housing all available experiments")
-
-
-  # Loading input args
+  
   input_args = parser.parse_args()
   verbose = input_args.verbose
   debug = input_args.debug
   generateVDIF = input_args.generateVDIF
-  #generateVDIF = generateVDIF.upper()
   updatetest = input_args.updatetest
   reltol = float(input_args.reltol)
   abstol = float(input_args.abstol)
-#  download = input_args.download
-#  download = download.upper()
   testgpu = input_args.testgpu
-  #testgpu = testgpu.upper()
   usebenchmarkimfile = input_args.usebenchmarkimfile
-  #usebenchmarkimfile = usebenchmarkimfile.upper()
   cores = input_args.cores
   manifest_file = input_args.manifest
   filterautocorrs = input_args.filterautocorrs
   numthreads = input_args.numthreads
   root = Path(input_args.exp_root).resolve()
 
-  reset_manifest = False
   setup_logger(verbose, debug)
-  # Need to have a conditional that catches whenever -u is being used, to preemptively
 
   # Logger automatically lets through anything above a debug (INFO, WARNING, ERROR, CRITICAL)
   # The levels of importance are heirarchical in this exact order ^
@@ -1156,6 +1182,7 @@ def main():
       f"Test root directory does not exist or is not a directory: "
       f"{root}"
     )
+    exit(1)
 
   LOGGER.info(f"Using test root: {root}\n")
   # Pulling attributes from manifest.ini
@@ -1177,6 +1204,7 @@ def main():
   enabled_tests = []
   disabled_tests = []
   available_tests = []
+  pcal_enabled = ""
 
   for experiment, run in running_experiments.items(): 
     #logger.debug(f"Experiment names: {experiment}, var type: {type(experiment)}")
@@ -1193,7 +1221,7 @@ def main():
       (".tmp", "tests.tgz", "testdata", "difx_version_info.txt")
     ):
       continue
-    if(experiment.endswith("-gpu")):
+    if experiment.endswith("-gpu"):
       gpu_testnames.append(experiment)
     else: 
       cpu_testnames.append(experiment)
@@ -1203,7 +1231,7 @@ def main():
     if not do_run:
       disabled_tests.append(experiment)
 
-  test_name_list = enabled_tests
+  test_name_list: list[str] = enabled_tests
   
   available_tests = cpu_testnames + gpu_testnames
 
@@ -1238,15 +1266,12 @@ def main():
   # Record path for use later in process
   record_path()
 
-
   # Check basic installation/compatability issues
   check_mpifxcor_installed()
 
- 
   # generate vdifsim config file
   generate_vdifsim_config(cores)
  
-
   # Grab benchmark results and setup files 
   get_results_and_setup_files()
 
@@ -1263,7 +1288,6 @@ def main():
  
   set_manifest(root, updatetest)
 
-
   if (generateVDIF):
 
     rm_test_data()
@@ -1277,17 +1301,22 @@ def main():
 
   # Run DiFX on all compatable tests 
   for testname in test_name_list:
+
+      
+    rm_output_files(testname)
+    rename_oms_vex(testname)
+    
     if(testname.endswith('.gpu')):
       align_chans_ffts(testname)
 
-    rm_output_files(testname)
-    rename_oms_v2d(testname)
     generate_v2d(testname)
-    #fix_filelist_path(testname) # Think about just adding this to the end of the generate_v2d method
     set_numthreads(testname,numthreads)
     generate_filelist(testname)
+    
+    if "pcal" in testname.lower(): 
+      LOGGER.debug(f"Adusting for pcal-enabled experiemnt {testname}")
+      enable_pcal(testname)
         
-
     # generated v2d file needs to be edited in order to generated complex sampled data
     if testname in (
       "usb-complex-vs-real", 
@@ -1326,7 +1355,6 @@ def main():
 
     run_difx2fits(testname,filterautocorrs)
   
-
   # compare .im files
   for testname in test_name_list:
     compare_im_files(testname) # <------ Check this function
