@@ -1,0 +1,47 @@
+cmd=(python3-conda bincompare.py)
+
+while [[ $ -gt 0 ]]; do
+    case "$1" in
+        -v|--verbose)
+            cmd+=(-v)
+            shift
+            ;;
+        --ver|--version)
+            cmd+=(--ver)
+            shift
+            ;;
+        -d|--debug)
+            cmd+=(-d)
+            shift
+            ;;
+        -a|--abstol)
+            cmd+=(-a "$2")
+            shift 2
+            ;;
+        -r|--reltol)
+            cmd+=(-r "$2")
+            shift 2
+            ;;
+        -h|--help)
+            echo
+            echo "Usage: $0 [OPTIONS]"
+            echo
+            echo "Options"
+            echo " -v, --verbose        Print additional config.py output information"
+            echo " -d, --debug          Print config.py debugging output information, as well as verbose output"
+            echo " -a, --abstol         Absolute tolerance for FITS file comparison (default = 1e-6)"
+            echo " -r, --reltol         Relative tolerance for FITS file comparison (default = 0.0)"
+            echo " -h, --help           Display this help message and exit"
+            echo
+            echo
+            echo
+            exit 0
+            ;;
+        *)
+            echo "Unknown argument $1"
+            exit 1
+            ;;
+    esac
+done
+
+"${cmd[@]}"

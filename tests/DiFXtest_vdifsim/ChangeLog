@@ -1,0 +1,13 @@
+Version 0.4.0
+--------------
+
+Solomon Clark | 12-07-2026
+
+Starting changes to bincompare.py to potentially compartmentalize the results collection and comparison structure in DiFXtest.py
+
+    - Plan is to move both comparison methods and passfail generation outside of DiFXtest.py, to be imported from bincompare to 
+      improve structure. 
+
+Pulled most up to date DiFXtest.py from gpudifx branch here, and renamed original DiFXtest.py to .old
+
+Updates to .gitignore

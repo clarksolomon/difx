@@ -647,3 +647,10 @@ replay_pid*
 # Site-specific settings read by setup.bash / setup.csh (see setup.local.*.example)
 /setup.local.bash
 /setup.local.csh
+
+# Generated files within DiFXtest_vdifsim
+/tests/DiFXtest_vdifsim/experiments
+/tests/DiFXtest_vdifsim/manifest.ini
+/tests/DiFXtest_vdifsim/tests.tgz
+/tests/DiFXtest_vdifsim/.tmp
+

@@ -1,0 +1,307 @@
+1. (DONE) Add a feature that automatically renames the .oms and .vex files in each directory to match the name of the directory. (Possibly add a way to log what they were named before they changed if they started as something different.) (DONE)
+
+2. Figure out why each of the experiments is zeroing out the binary files. 
+
+3. Figure out why the program is flagging for differences in the .im files betwween the experiments and the benchmarks. 
+
+4. Address the issue with renaming oms and vex files in the complex exmp directory (complex-usb-vs-lsb-gpu). 
+
+5. Adjust the output to add a flag that mentions which test .difx directories have 0-size DIFX binary files upon completing correlations.
+    --> Posssibly just add a method called output_zero_binary that sweeps each working directory for zero file size and outputs it with the rest of stdout. Just having FAIL/FAILED 
+
+6. Talk to Dr. Mike about whether or not I should be expecting gpumode to work with lower sideband data (I'm pretty sure I'm not...)
+
+7. RESULTS as of 08/14/2026
+
+    Using $DIFXROOT: /home/solomon/workspace/ADeller2023B_difx
+
+    Tests that failed FITS comparison: ALL
+
+    Tests that failed BINARY comparison: ALL
+
+    LSB mpifxcorr errors: (lsb errors come mostly from difx-workspace implementation (OLD) , not ADeller implementation)
+
+    Tests that completed correlation: 
+
+        usb-lsb-10-station
+        complex-usb-vs-lsb
+        usb-2-station-gpu
+        usb-10-station-gpu
+        usb-complex-vs-real-gpu
+        lsb-2-station-gpu
+        usb-complex-vs-complex-gpu
+
+    Tests that didn't complete correlation: THE REST
+
+    Completed correlations with 0-size DIFX files: ALL
+        
+        usb-lsb-10-station
+        complex-usb-vs-lsb
+        usb-2-station-gpu   
+        usb-10-station-gpu
+        usb-complex-vs-real-gpu
+        lsb-2-station-gpu
+        usb-complex-vs-complex-gpu
+
+    - Using the adam_performance_gains version of gpudifx, most of the errors are runtime errors, and they have to do with either pointer errors, or with what I suspect are errors coming from the threads/cores allocation at the start of the experiment... (TALK TO MIKE WHEN HE GETS BACK FROM THE BEACH !!!!!!!!!!!!!!!)
+
+    - Might ask one search engine or another about how to decipher the error codes. 
+
+!!!!!!!!!! IMPORTANT !!!!!!!!!!
+
+- Might have found the issue with the zero size DIFX files: Using the newer version of makesimfilelist from DiFX 2.9.0 that correctly places the outpaths variable in scope. 
+
+- Found an error in the generate_vdifsim_config method in DiFXtest.py that omits a "/" between the working directory (DiFXtest_vdifsim) and the testdata directory (testdata)
+
+- Noticed that the subproc.run CalledProcessError doesn't get activated in the run_vdifsim method, but the timeout error does. Makes sense given the size of the vdifsim.error files following failed correlations. 
+
+- Added a catch to flag any hung process > 60 sec on the run_vdifsim subproc call. 
+
+!!!!!!!!!! IMPORTANT !!!!!!!!!!
+
+- Found that the cause of the zero-size .sim files in /testdata were the result of a depricated version of vdifsim that was created a while before the difx-2.9.0 project branched off. Will be testing with difx-2.9.0 arch and then sourcing the adam_performance_gains changes to be used with the working (2.9.0) vdifsim. 
+
+- Ran into another issue where vex2difx is tripping on the syntax found in the .vex files in each directory. Could be the case of a mismatch between the version of the vex file syntax and the version of vex2difx that is causing vex2difx to expect something apart from what is currently in the .vex files. Noticed this in usb-2-station and usb-10-station both when trying to run vex2difx manually (both) and through DiFXtest.py (just usb-2-station). 
+
+!!!!!!!!!! IMPORTANT !!!!!!!!!!
+
+- Found a solution to zero-size sim vdif files by copying vdifsim from difx-2.9.0 into the adam_performance_gains branch of gpu difx. Making this fix helped issues with zero-size correlations, however all of the cpu tests are failing the comparison metric between output and benchmark. 
+
+- Ran into an error in vex2difx call where created filelist files have a different basename than the ones present in /testdata. vex2difx is unable to open the files and fails the call completely. Look into tinkering with the name assignment for the filelist files in the makesimfilelist call in DiFXtest.py. 
+
+- Had to move diffDiFX.py over from 2.9.0 binaries. All CPU tests failed because of discrepancy with benchmark results, possibly test with diffDiFX2.py, or check if there is a version of diffDiFX.py that is more compatible with the GPU source code. 
+
+- Running vdifsim reset still causes each test directory to hang, but after first run, the entire /testdata directory is full of actual data
+
+- Think about reverting to the temporary regex fix for the filelist assignment in the GPU .v2d files. (Method fix_filelist_path())
+
+- Working on a fix that greps for the presence of "-gpu" in the filelist paths in the GPU test .v2d files, and seds to remove the "-gpu", making the path match the CPU test nomenclature. 
+
+- grep to sed method worked correctly in fix_filelist_path() method, however, there is still an issue where vex2difx is unable to open the filelist, even though each filelist path is now pionting to the right place. 
+
+!!!!!!!!!! IMPORTANT !!!!!!!!!!
+
+- Using the -g flag will cause DiFXtest_vdifsim to hang on the mpifxcorr run. Just running it normally will still generate the sim data in /testdata, and will catch it from hanging on the vdifsim step. Consider adding a hang catch to the mpifxcorr call to make sure it doesn't hang for too long when something goes wrong. (Using vdifsim from difx-2.9.0, and running out of adam_performance_gains branch)
+
+    - mpifxcorr call now gets hung if the vdifsim command gets hung in the same experiment. From what I can remember, this is the first instance of the process freezing up on the mpifxcorr call instead of the vdifsim call. Need to look into further. Going to do a sanity check in difx-2.9.0 by running with data reset flag. 
+
+    - From what I can tell, the CPU version hangs on the vdifsim call, but successfuly prints the sim data to /testdata. Then, for each directory that catches a hung vdifsim process, mpifxcorr proceeds normally and correlates the data correctly. (Run in difx-2.9.0 with -t yes -g yes). Gets caught on first gpu test like it normally should. 
+
+        - (Running in 2.9.0 with just -g yes) Ran all the way throguh in a similar fashion. Gets hung when running vdifsim, but after exception is caught, the correlation runs as if there is no problem. Ran for every cpu test, but each one failed because of a difference between the test and benchmark binaries. 
+
+- Running each sequential method starting with generate_filelists(testname) causes no issues in the first gpu directory usb-2-station-gpu. Each process runs without error, and the correlation goes smoothly. Will test with other gpu directories that come later in the test to see if errors come from earlier methods. 
+
+- Working in usb-4-band-2-station-gpu with only .oms and .vex file(s): 
+    - rename_oms_v2d works
+    - generate_v2d works
+    - fix_filelist_path works
+
+- From looking at corrparams in /applications/vex2difx/src in difx-workspace, it seems like the error in vex2difx is most likely coming from the filelist creation step once again. 
+
+- Was able to get around the error with filelist paths, came from extra space in subproc call (embarassing...) thanks to Dr. Mike. 
+
+- Now that DiFXtest.py has gotten to the point that it can attempt to run all of the tests, there is now a zerodivision error in diffDiFX.py that needs to be figured out. 
+
+    - Zerodivision error is coming from a variable called refavg that is meant to be updated by a visibility variable read from a .DIFX file
+
+    - Consider looking into parseDiFX.py functionality through __init__.py in /libraries/python/parseDiFX. Figure out the data flow for the visibilities that are supposed to be added to refavg. Keep track of where parseDiFX sends them, so you can have a better idea of what value(s) are staying at zero.
+
+- Six tests trigger in (binfile_size < 1)
+    - complex-usb-vs-lsb-gpu
+    - complex-usb-vs-lsb-gpu-vs-cpu
+    - usb-lsb-10-station-gpu
+    - usb-lsb-10-station-gpu-vs-cpu
+    - usb-4-band-2-station-gpu
+    - usb-4-band-2-station-gpu-vs-cpu
+
+- Five other tests trigger in (os.path.getsize(binfile) == 0): 
+    - usb-complex-vs-complex-gpu-vs-cpu
+    - lsb-2-station-gpu-vs-cpu
+    - usb-complex-vs-real-gpu-vs-cpu
+    - usb-10-station-gpu
+    - usb-2-station-gpu-vs-cpu
+
+- Two other tests flag a ZeroDivision error: 
+    - usb-complex-vs-real-gpu-vs-cpu
+    - usb-complex-vs-real-gpu
+
+- Make a standardized test for all of the experiments to see if they have zero size binary files, and go from there: 
+
+- Adding logger functionality to hide the output behind a verbose flag
+
+- Improved argument passing functionality in run.sh
+
+- Start by making a workaround in DiFXtest.py for the zerodivision error in diffDiFX.py, then look into diffDiFX.py source code to try and decipher where the ZeroDivision error originates. See above statement about parseDiFX.py functionality in __init__.py
+
+- Make a comparison between diffDiFX.py from the GPU work and the 2.9.0 source code. 
+
+- Pull the changes from adam_performance_gains branch, and work with them as you continue fixing DiFXtest.py
+
+- Find a cleaner way to pull the changes from adam_perf_gains into the difx-workspace directory
+
+- Get the -u flag working (DONE)
+
+- Get the -g flag working (TENTATIVE)
+
+- Improve workaround in diffDiFX.py for the ZeroDivisionError that comes from refavg (DONE)
+
+- Look into changing around the way that the tests are selected and run (IN PROGRESS)
+
+    - Change implementation from pulling from a test names array, and just have the test file pull from the available test directories
+
+    - Create an individual directory in DiFXtest_vdifsim called experiments that contains each of the test directories, and run a for each in 
+    experiments. This will allow you to add and remove tests from this directory, and ensure that all desired experiments will be run.
+
+    - Consider combining both strategy 1 and 2, and adding a .config file in each experiment directory in /experiments that will dictate whether each experiment is run, as well as how it would be run if it does. 
+
+        - If going with this method, just do a testname string check to be able to select the gpu tests, and to be able to do the gpu-cpu comparison at the end.
+
+        - Create an executable file that sets up the .ini files in each directory after the tarball is unpacked. (IN PROGRESS)
+
+            - Add a functionality to the config file that reads from each directory's execute attribute and adds the test directory if this attribute is activated (says: "yes")
+
+        - Create an executable file that executes the main comparison processes to have methods that will be called in DiFXtest.py
+
+        - This will leave three files, exp-init, DiFXtest.py, and result-comparison 
+
+        - exp-init will create the .ini files in each directory with metadata about each file, as well as which directories to compare to in the results comparison step.
+
+        - All of the main DiFX functionality will be contained in DiFXtest.py 
+
+
+- Also consider moving all executables into their own directory, and making them one-liners (removing file extentions). 
+
+!!!!!!!!!! IMPORTANT !!!!!!!!!!
+
+- Check for discrepancy between vex/oms in gpu/cpu experiments before running ANYTHING!!! Then, rerun tests, then look into the tasks above... (DONE)
+
+    - Fixed main error, but still getting zero values for refavg in diffDiFX.py, and it is causing some of the binary comparison tests to fail. 
+
+- (Writing config.py) Organize the overall directory to have the config script run from a directory separate from where the experiments are stored. (DONE)
+    
+    1. Give the experiment directory name as parameter input in the terminal call
+
+    2. Glob the names of the tests in the exp root directory
+
+    3. Create .ini files within each of these directories containing attributes about each one. Start with just the exp name and the type of test: cpu/gpu
+
+- Design the script to run as: "config.py -e experiments", and have the script glob to gather the name of each test directory. We should assume that anything inside of the experiments directory is an experiment test set. 
+
+- Check the naming conventions for the -cpu-vs-gpu information to see if it is an actual directory, or if it just hold the results for the comparison tests between gpu and cpu...
+   
+    - There is no actual directory ending in -cpu-vs-gpu, so it must be a results naming convention. We should be able to freely change this in the new script without disturbing any of the tests.
+
+- Once the config file has the ability to create a manifest, add a functionality that allows for changing which tests run from otuside of the experiments directory. Have the capability to remove or add a test from just changing the manifest file. 
+
+- From the manifest file and all of the other .ini filetypes, .ini doesn't have a native boolean type, so the "true/false" strings will have to be translated to boolean values after the fact.
+
+- With manifest.ini, and all of the individual .ini setup files in each test directory, we have two layers of redundancy for setting which experiments will run. 
+
+- In the desired setup, we will have the manifest always read from the .ini files that are in each experiment setup. The reset for each the manifest and the exp-setup files should work independently from each other.
+
+- We should have the default values for the manifest file be false, and only have them update based on what is in the exp .ini files. 
+
+- Need to create a method that just prints the manifest config values for the -d, --dry-run flag in config.py. 
+
+- When recreating the binary comparison start with just replicating the cpu-gpu and self-benchmark comparison. Possibly wait for Dr. Mike for further instructions regarding how to compare the proper tests. 
+
+    - We can think about adding a benchmark_file flag, as well as any others we might need to the .ini files in each exp dir.
+
+- Think about creating a shorter way to remove a directory from the running experiments list (change its execute attribute value to false)...
+
+- Think about adding another flag that works in the exact opposite manner from the --rem flag, maybe an --add flag
+
+########################### Binary Comparison Step ###########################
+
+- Start by pulling from the manifest directly to DiFXtest.py, and spitting out the attributes from within main
+
+- There are two main functions that need to be changed: compare_results and compare_results_gpu_vs_cpu
+
+- compare_results
+
+    - Captures the results of comparing the generated binaries and FITS files to the benchmark binaries and FITS files...
+
+    - 
+
+
+- compare_results_gpu_vs_cpu
+
+- Need to add a reset_manifest flag to DiFXtest.py
+
+- Need to change the --update-test functionality in DiFXtest.py
+
+- Make a minimally-invasive rework of the tarball repack functionality to improve compatibility with manifest structure changes
+
+- Repacking funcitonality isn't what is causing the .ini files to disappear. Cleanup method rm_output_files(testname) is what is deleting everything...
+
+- Rewrote rm_output_files to leave the .ini files
+
+- I'm going to try a fix for the -u flag where I create all the .vdif files before I do anything in each experiment directory...
+
+- Separating will help the file flow better, and I will be able to skip if the correct files are not there. 
+
+- Parse the number of stations from the .vex file (Done) --> Be able to count for the correct number of sim files --> Fix generate vdif flag
+
+- Debug non-lsb gpu tests that are failing (check error log), add usb-2-station-PCAL to experiments to test integrity of manifest setup 
+
+- In antenna section of .v2d file add phaseCalInt = 1 to turn PCAL on 
+
+- Make adding new tests take LESS work!!!
+
+    - Think about what needs to happen when a new test with new parameters is added...
+
+        - CHeck to see if there is a matching cpu/gpu test for the new test that has been copied. 
+
+        - Think about making the comparable test attribute more involved in the test setup and binary comparison steps....
+
+            - Try checking for if the comparable test is disabled (maybe add a new attribute that reflects this) and deciding to run the gpu/cpu comparison based on this. Only run if both are set to enabled, obviously...
+
+            - Write a safeguard that checks for a .ini file in each directory, and makes sure there are not two in a single directory. In the same check, see which one has the right basename, and remove the other one. 
+
+- Write a fix for the issues with the binary test output, make sure all tests are getting grouped correctly and the results are being output correctly. 
+
+- complex-usb-vs-lsb mpifxcorr not working correctly...
+
+- When adding/removing a directory, do a check to make sure that directory actually exists in the experiments directory...
+
+- Get rid of --test-gpu flag, and add a functionality that removes the cpu-vs-gpu test if one or more of the tests involved are disabled. Change the attribute in the .ini file to list which cpu-vs-gpu test is involved, and base the inclusion of that test on that. 
+
+- Figure out what is causing the tests to crash in the binary comparison step, and make a workaround for it (Hold off on committing DiFXtest.py until this is completed.)
+
+- Write in code changes suggested by Phillip, and write a fix for the binary comparison issues that you were experiencing when running the testing suite. 
+
+    - Work out the kinks in config and make the shebang more general 
+
+        - Add a try-catch block to check for astropy utils in config and in difxtest 
+
+        - Complete function typesetting for DiFXtest.py
+
+        - Figure out the try-excepts to be able to toggle in main (ask Phillip, or consult internet)
+
+        - Get rid of commented-out code at the end of the config script (DONE)
+
+        - Clear the DiFXtest_vdifsim directory of the extra experiment directories outside of experiments/ 
+
+        - Get the .gitignore working so that the files that get generated and updated in each experiment directory aren't tracked by git
+
+        - Make a change that allows for removing/adding applicable directories, and notifying about non-existent directories without quitting
+
+    - Push the new blank branch first, then make a commit of the config script with written changes by the end of the day (Monday, 11/02)
+
+    - Apply the same coding changes to the test script, and figure out how to link the difxdata repo into a working experiment-loading functionality, whether it be by writing into a .md file or by adding code directly to config.py
+
+    - Once changes are applied to the config script and the first version is pushed, work on converting the .ini files to .json
+    
+        - Don't forget to include some form of json settings file for your vscode environment
+
+- Insert PATH variable back into testing script and run to see what it changes...
+
+- Do an overhaul of the structure of passfail
+
+    - Have a system where the fits and binary comparison methods output their own lists to keep from doing too many operations on the same object
+
+    - Look into how the fits files are being opened to make sure that there are no errors when selecting the data to be compared. 
+
+- Implement pcal catch in DiFXtest.py
+    
+    - Write a method that catches an active testing directory, and makes a switch to the pcal value in the setup files. 
